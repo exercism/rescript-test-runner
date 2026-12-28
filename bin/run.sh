@@ -47,6 +47,7 @@ slug="$1"
 solution_dir="$(realpath "${2%/}")"
 output_dir="$(realpath "${3%/}")"
 results_file="${output_dir}/results.json"
+features='{"tests": []}'
 pascal_slug="$(to_pascal_case "${slug}")"
 script_dir="$(realpath "${BASH_SOURCE[0]%/*}/..")"
 node_modules="${script_dir}/node_modules"
@@ -55,7 +56,7 @@ mkdir -p "${output_dir}"
 echo "${slug}: testing..."
 
 if ! tmp_dir=$(mktemp -d "/tmp/exercism-verify-${slug}-XXXXXX"); then
-  jq -n '{version: 1, status: "error", message: "The test runner failed to create the temporary directory for your test run. Please open a thread on the Exercism forums.", tests: []}' > "${output_dir}/results.json"
+  jq -n --argjson features "${features}" '{features: $features, status: "error", message: "The test runner failed to create the temporary directory for your test run. Please open a thread on the Exercism forums.", tests: []}' > "${output_dir}/results.json"
   exit 1
 fi
 tmp_dir="$(realpath "${tmp_dir}")"  # resolve /tmp -> /private/tmp on macOS
@@ -65,7 +66,7 @@ for item in src tests package.json rescript.json; do
   path="${solution_dir}/${item}"
   if ! cp -r "${path}" "${tmp_dir}/"; then
     message="The test runner encountered an error copying ${path} to its working folder during your run. Please open a thread on the Exercism forums."
-    jq -n --arg msg "${message}" '{version: 1, status: "error", message: $msg}' > "${results_file}"
+    jq -n --argjson features "${features}" --arg msg "${message}" '{features: $features, status: "error", message: $msg}' > "${results_file}"
     exit 1
   fi
 done
@@ -74,7 +75,7 @@ mkdir -p "${tmp_dir}/node_modules"
 
 # rescript panics if it can't write to the node_modules during build
 if ! cp -r "${node_modules}/rescript-test" "${tmp_dir}/node_modules/rescript-test"; then
-  jq -n '{version: 1, status: "error", message: "The test runner encountered an error copying the rescript-test framework to its working folder during your run. Please open a thread on the Exercism forums."}' > "${results_file}"
+  jq -n --argjson features "${features}" '{features: $features, status: "error", message: "The test runner encountered an error copying the rescript-test framework to its working folder during your run. Please open a thread on the Exercism forums."}' > "${results_file}"
   exit 1
 fi
 
@@ -90,15 +91,15 @@ cd "${tmp_dir}" || exit 1
 
 if ! compile_output="$(node_modules/.bin/rescript build 2>&1)";  then
   message="$(normalize_compile_output "${compile_output}")"
-  jq -n --arg msg "${message}" '{version: 1, status: "error", message: $msg}' > "${results_file}"
+  jq -n --argjson features "${features}" --arg msg "${message}" '{features: $features, status: "error", message: $msg}' > "${results_file}"
   exit 0
 fi
 
 if ! test_output="$(node node_modules/rescript-test/bin/retest.mjs "tests/${pascal_slug}_test.res.js" 2>&1)"; then
   message="$(normalize_output "${test_output}")"
-  jq -n --arg msg "${message}" '{version: 1, status: "fail", message: $msg}' > "${results_file}"
+  jq -n --argjson features "${features}" --arg msg "${message}" '{features: $features, status: "fail", message: $msg}' > "${results_file}"
   exit 0
 fi
 
-jq -n '{version: 1, status: "pass"}' > "${results_file}"
+jq -n --argjson features "${features}" '{features: $features, status: "pass"}' > "${results_file}"
 exit 0
